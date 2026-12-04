@@ -22,6 +22,8 @@ func TestCachedPermille(t *testing.T) {
 		want       int64
 	}{
 		{3, 0.3, 100}, {0.13, 0.028, 216}, {1, 0, 0}, {0, 0.1, 0}, {1, 2, 1000},
+		// 0.14 / 1.40 * 1000 computes as 100.00000000000001.
+		{1.40, 0.14, 100},
 	}
 	for _, c := range cases {
 		got := cachedPermille(&ModelUSD{InputUSDPerMTok: c.in, CachedInputUSDPerMTok: c.cached})

@@ -46,7 +46,9 @@ func cachedPermille(m *ModelUSD) int64 {
 	if m.CachedInputUSDPerMTok <= 0 || m.InputUSDPerMTok <= 0 {
 		return 0
 	}
-	p := int64(math.Ceil(m.CachedInputUSDPerMTok / m.InputUSDPerMTok * 1000))
+	p := int64(ceilIgnoringNoise(
+		m.CachedInputUSDPerMTok / m.InputUSDPerMTok * 1000,
+	))
 
 	return min(max(p, 1), 1000)
 }
