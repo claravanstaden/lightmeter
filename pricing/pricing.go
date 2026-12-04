@@ -53,9 +53,13 @@ func cachedPermille(m *ModelUSD) int64 {
 
 // bundleTokensForSats returns the largest bundle that meterd quotes at no
 // more than bundleSats, given per-thousand-token rates. meterd prices a
-// bundle at ceil(tokens * (in + out) / 2,000,000) sats, so the result
-// quotes exactly bundleSats whenever the blended rate is below 2,000,000
-// msat per thousand tokens.
+// bundle at ceil(tokens * (in + out) / 2,000,000) sats. Below a blended
+// rate of 2,000,000 msat per thousand tokens the result quotes exactly
+// bundleSats. Above it, one sat of a token's price is more than a sat, so
+// the largest bundle at or under bundleSats can quote one sat short (999
+// for 1,000); the result then takes one more token, which quotes at least
+// bundleSats and at most one sat above it. Going short would also fall
+// below Wavelength's 1,000-sat minimum.
 func bundleTokensForSats(bundleSats, inPerK, outPerK int64) int64 {
 	rateSum := inPerK + outPerK
 	if bundleSats <= 0 || rateSum <= 0 {
@@ -66,8 +70,21 @@ func bundleTokensForSats(bundleSats, inPerK, outPerK int64) int64 {
 	if !tokens.IsInt64() {
 		return math.MaxInt64
 	}
+	n := max(tokens.Int64(), 1)
 
-	return max(tokens.Int64(), 1)
+	// quote is meterd's ceil(n * rateSum / 2,000,000), computed in big
+	// integers so a large bundle cannot overflow.
+	quote := func(n int64) *big.Int {
+		v := new(big.Int).Mul(big.NewInt(n), big.NewInt(rateSum))
+		v.Add(v, big.NewInt(1_999_999))
+
+		return v.Quo(v, big.NewInt(2_000_000))
+	}
+	if quote(n).Cmp(big.NewInt(bundleSats)) < 0 && n < math.MaxInt64 {
+		n++
+	}
+
+	return n
 }
 
 // TableConfig configures a Table.
