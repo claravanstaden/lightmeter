@@ -53,3 +53,24 @@ func TestBundleTokensForSats(t *testing.T) {
 		t.Fatal("degenerate inputs must return 0")
 	}
 }
+
+// TestMsatPerThousandTokensExact checks that exact prices are not rounded up
+// by floating-point noise: 2.20 USD per MTok with a 25% margin at $100,000
+// is exactly 2,750 msat per thousand tokens, not 2,751.
+func TestMsatPerThousandTokensExact(t *testing.T) {
+	cases := []struct {
+		usd  float64
+		want int64
+	}{
+		{0.60, 750},
+		{2.20, 2750},
+		{2.12, 2650},
+		{2.15, 2688}, // 2,687.5 rounds up
+	}
+	for _, c := range cases {
+		if got := MsatPerThousandTokens(c.usd, 25, 100_000); got != c.want {
+			t.Errorf("%v USD/MTok: got %d msat/ktok, want %d",
+				c.usd, got, c.want)
+		}
+	}
+}

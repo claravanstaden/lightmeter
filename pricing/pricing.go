@@ -438,7 +438,15 @@ func MsatPerThousandTokens(usdPerMTok, marginPercent, btcUSD float64) int64 {
 		return 0
 	}
 
-	return max(int64(math.Ceil(msat)), 1)
+	return max(int64(ceilIgnoringNoise(msat)), 1)
+}
+
+// ceilIgnoringNoise rounds up, but first drops floating-point noise below
+// a billionth of a unit. Without it an exact price such as 2,750 msat
+// computes as 2,750.0000000000005 and rounds up to 2,751, overcharging by a
+// whole unit. A real fraction of that size is not a price anyone can pay.
+func ceilIgnoringNoise(x float64) float64 {
+	return math.Ceil(x - 1e-9)
 }
 
 // MsatPerToken converts an upstream USD-per-million-token price into a
