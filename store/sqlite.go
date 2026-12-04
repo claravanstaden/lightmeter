@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -264,21 +265,23 @@ func (s *SQLiteStore) reservedLocked(tokenID string) int64 {
 	return total
 }
 
-// releaseLocked releases up to the given amount of the token's
-// reservation, oldest entries first. The caller must hold the mutex.
-func (s *SQLiteStore) releaseLocked(tokenID string, amount int64) {
+// releaseReservationLocked releases the reservation taken for one request
+// with the given estimate. It removes the oldest reservation of exactly that
+// size and does nothing when none matches, so a late release (after the
+// reservation aged out) cannot free another request's reservation. Equal
+// estimates cannot be told apart, so a late release can still free a live
+// reservation of the same size; meterd's JSON store has the same limit. The
+// caller must hold the mutex.
+func (s *SQLiteStore) releaseReservationLocked(tokenID string, estimate int64) {
 	entries := s.reserved[tokenID]
-	for len(entries) > 0 && amount > 0 {
-		if entries[0].amount <= amount {
-			amount -= entries[0].amount
-			entries = entries[1:]
-			continue
-		}
-
-		entries[0].amount -= amount
-		amount = 0
+	i := slices.IndexFunc(entries, func(r reservation) bool {
+		return r.amount == estimate
+	})
+	if i < 0 {
+		return
 	}
 
+	entries = slices.Delete(entries, i, i+1)
 	if len(entries) == 0 {
 		delete(s.reserved, tokenID)
 	} else {
@@ -484,7 +487,7 @@ func (s *SQLiteStore) Debit(tokenID string, tokens,
 
 	// Release the reservation taken on authorization.
 	if releaseEstimate > 0 {
-		s.releaseLocked(tokenID, releaseEstimate)
+		s.releaseReservationLocked(tokenID, releaseEstimate)
 	}
 
 	if tokens <= 0 {

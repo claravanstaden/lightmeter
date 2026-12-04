@@ -365,3 +365,41 @@ func TestReconReport(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, report)
 }
+
+// TestLateReleaseKeepsOtherReservations checks that the usage report of a
+// request whose reservation already aged out cannot free the reservation of
+// a different, live request.
+func TestLateReleaseKeepsOtherReservations(t *testing.T) {
+	s := newTestStore(t)
+
+	_, err := s.Book("token", "glm", 1000, 1500)
+	require.NoError(t, err)
+
+	// Request A reserves 900, then its report is lost and the reservation
+	// ages out.
+	_, _, err = s.Authorize("token", 900)
+	require.NoError(t, err)
+	s.mtx.Lock()
+	s.reserved["token"][0].at = time.Now().Add(
+		-maxReservationAge - time.Minute,
+	)
+	s.mtx.Unlock()
+	_, _, err = s.Authorize("token", 0)
+	require.NoError(t, err)
+
+	// Request B reserves 500 while A is gone.
+	auth, _, err := s.Authorize("token", 500)
+	require.NoError(t, err)
+	require.True(t, auth.Admitted)
+
+	// A's report finally arrives and releases its 900. That must not
+	// free B's 500, which the old oldest-first release would have done
+	// after clamping.
+	_, _, err = s.Debit("token", 10, 900)
+	require.NoError(t, err)
+
+	// 1000 minus the 10 tokens A actually used, minus B's 500 still held.
+	auth, _, err = s.Authorize("token", 0)
+	require.NoError(t, err)
+	require.EqualValues(t, 490, auth.Available)
+}
