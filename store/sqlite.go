@@ -44,6 +44,10 @@ CREATE TABLE IF NOT EXISTS usage_events (
 CREATE INDEX IF NOT EXISTS usage_events_created_idx
 	ON usage_events (created_at);
 
+-- Receipts read a token's ledger rows in order.
+CREATE INDEX IF NOT EXISTS usage_events_token_idx
+	ON usage_events (token_id, id);
+
 CREATE TABLE IF NOT EXISTS token_payments (
 	token_id TEXT PRIMARY KEY,
 	payment_hash TEXT NOT NULL,

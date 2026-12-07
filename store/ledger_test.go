@@ -234,3 +234,29 @@ func TestMigrateLedgerColumns(t *testing.T) {
 	require.False(t, remaining.Valid)
 	require.False(t, source.Valid)
 }
+
+// TestLedgerRowsByTokenUseAnIndex checks that reading a token's ledger rows
+// in order, as receipts do, searches an index instead of scanning every row
+// newer than the last one read.
+func TestLedgerRowsByTokenUseAnIndex(t *testing.T) {
+	s := newTestStore(t)
+
+	rows, err := s.db.Query(`
+		EXPLAIN QUERY PLAN
+		SELECT id FROM usage_events
+		WHERE token_id = ? AND id > ? ORDER BY id`, "token", 0)
+	require.NoError(t, err)
+	defer rows.Close()
+
+	var plan []string
+	for rows.Next() {
+		var id, parent, notused int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &notused, &detail))
+		plan = append(plan, detail)
+	}
+	require.NoError(t, rows.Err())
+
+	require.Len(t, plan, 1)
+	require.Contains(t, plan[0], "usage_events_token_idx")
+}
