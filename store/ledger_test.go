@@ -260,3 +260,61 @@ func TestLedgerRowsByTokenUseAnIndex(t *testing.T) {
 	require.Len(t, plan, 1)
 	require.Contains(t, plan[0], "usage_events_token_idx")
 }
+
+// TestDebitUsageCommitsWithItsRecord checks that a debit and its ledger row
+// commit together: a failed insert leaves the balance as it was, so
+// aperture's retry of the report debits once.
+func TestDebitUsageCommitsWithItsRecord(t *testing.T) {
+	s := newTestStore(t)
+
+	_, err := s.Book("token", "glm", 1000, 100)
+	require.NoError(t, err)
+
+	_, err = s.db.Exec(`
+		CREATE TRIGGER fail_ledger BEFORE INSERT ON usage_events
+		BEGIN SELECT RAISE(ABORT, 'ledger insert failed'); END`)
+	require.NoError(t, err)
+
+	rec := meterd.UsageRecord{
+		Tokens: 100, Source: meterd.UsageTotal, TotalTokens: 100,
+	}
+	_, _, err = s.DebitUsage("token", 0, rec)
+	require.Error(t, err)
+
+	b, ok := s.Get("token")
+	require.True(t, ok)
+	require.EqualValues(t, 1000, b.RemainingTokens)
+
+	// The retry debits once.
+	_, err = s.db.Exec(`DROP TRIGGER fail_ledger`)
+	require.NoError(t, err)
+
+	b, ok, err = s.DebitUsage("token", 0, rec)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.EqualValues(t, 900, b.RemainingTokens)
+	require.Len(t, ledgerRows(t, s, "token"), 1)
+}
+
+// TestDebitUsageReleasesTheReservation checks that DebitUsage, the debit
+// aperture calls once the store is a ledger, releases the request's
+// reservation.
+func TestDebitUsageReleasesTheReservation(t *testing.T) {
+	s := newTestStore(t)
+
+	_, err := s.Book("token", "glm", 1000, 100)
+	require.NoError(t, err)
+
+	auth, ok, err := s.Authorize("token", 300)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.True(t, auth.Admitted)
+
+	b, ok, err := s.DebitUsage("token", 300, meterd.UsageRecord{
+		Tokens: 120, Source: meterd.UsageTotal, TotalTokens: 120,
+	})
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.EqualValues(t, 880, b.RemainingTokens)
+	require.Zero(t, b.Reserved)
+}
