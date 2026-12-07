@@ -140,3 +140,21 @@ func TestValidateDefaultUSDNoPerModelOverrides(t *testing.T) {
 	}
 	require.ErrorContains(t, cfg.validate(), "cachedinputusdpermtok")
 }
+
+// TestModelUSDCopiesEveryPrice checks that every configured price reaches
+// the pricing table.
+func TestModelUSDCopiesEveryPrice(t *testing.T) {
+	m := &ModelPricing{
+		InputUSDPerMTok:       0.13,
+		OutputUSDPerMTok:      0.26,
+		CachedInputUSDPerMTok: 0.028,
+		BundleTokens:          5,
+		BundleSats:            1000,
+	}
+	got := modelUSD(m)
+	require.Equal(t, m.InputUSDPerMTok, got.InputUSDPerMTok)
+	require.Equal(t, m.OutputUSDPerMTok, got.OutputUSDPerMTok)
+	require.Equal(t, m.CachedInputUSDPerMTok, got.CachedInputUSDPerMTok)
+	require.Equal(t, m.BundleTokens, got.BundleTokens)
+	require.Equal(t, m.BundleSats, got.BundleSats)
+}
