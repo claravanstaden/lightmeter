@@ -161,9 +161,9 @@ flowchart TD
     R -->|"matches, or no model named"| AU
     G -->|"no"| AU["Store.Authorize(tokenId, estimate)<br/>estimate = max_tokens or EstimatedTokens"]
     AU -->|"error"| E2["return Internal error"]
-    AU -->|"found and available > 0"| OK["Allowed: true<br/>ReservedEstimate: estimate"]
+    AU -->|"found and admitted"| OK["Allowed: true<br/>ReservedEstimate: estimate"]
     AU -->|"unknown token"| D3["denyAuthorization<br/>reason: unknown L402 token"]
-    AU -->|"found and available <= 0"| D4["denyAuthorization at booked model<br/>reason: token bundle exhausted"]
+    AU -->|"found, not admitted"| D4["denyAuthorization at booked model<br/>reason: token bundle exhausted"]
 ```
 
 Three properties follow from the diagram. Unknown models fail closed in both
@@ -244,9 +244,10 @@ sequenceDiagram
 The numbered steps below name the function that performs each one.
 
 1. **Quote.** `meterd.Server.GetPrice` resolves the model through
-   `Table.ResolveModel` and returns `ceil(bundleTokens * (inMsat + outMsat) / 2 / 1000)`
-   sats, computed by `bundleQuoteSats`. The bundle is priced at the blended
-   per-token rate.
+   `Table.ResolveModel` and returns
+   `ceil(bundleTokens * (inPerK + outPerK) / 2,000,000)` sats, computed by
+   `bundleQuoteSats`, where `inPerK` and `outPerK` are the rates in msat per
+   thousand tokens. The bundle is priced at the blended rate.
 2. **Book.** `ChallengeMinted` calls `SQLiteStore.Book`, which inserts the
    `bundles` row with `authorized = 0` and `remaining_tokens` set to the bundle
    size. If the count of rows with `authorized = 0` then exceeds
@@ -258,17 +259,25 @@ The numbered steps below name the function that performs each one.
    remove a bundle that was just paid.
 3. **Authorize and reserve.** `SQLiteStore.Authorize` reads the row, computes
    `available = remaining - reservedLocked(tokenId)`, sets `authorized = 1`,
-   and appends a `reservation` of `estimate` tokens to the in-memory
-   `reserved` map when `available > 0`. The estimate is the request's
-   `max_tokens` when present, otherwise `DefaultEstimatedTokens` = 4,096.
-   Reservations bound concurrent overdraw of a near-empty bundle.
+   and admits the request by `meterd.AdmitReservation`: some balance must be
+   left, and when other requests hold reservations, `available` must cover
+   the whole estimate. An admitted request appends a `reservation` of
+   `estimate` tokens to the in-memory `reserved` map; a refused one reserves
+   nothing. The estimate is the request's `max_tokens` when present,
+   otherwise `DefaultEstimatedTokens` = 4,096. Reservations bound concurrent
+   overdraw of a near-empty bundle.
 4. **Report and debit.** `ReportUsage` parses the usage object from the
    captured tail. With a prompt/completion split the debit is
-   `ceil(2 * (prompt*inMsat + completion*outMsat) / (inMsat + outMsat))` bundle
-   tokens; without a split it is the total count; an incomplete successful
-   response with bytes but no usage object settles at the reserved estimate.
-   `SQLiteStore.Debit` then releases the reservation, and in one transaction
-   subtracts the debit (clamped at zero) and appends a `usage_events` row.
+   `ceil(2 * (fresh*inPerK + cached*inPerK*permille/1000 + completion*outPerK) / (inPerK + outPerK))`
+   bundle tokens, where `cached` is the prompt tokens served from the cache,
+   `fresh` the rest of the prompt and `permille` the model's
+   `CachedInputPermille` (1000 when unset). Without a split it is the total
+   count; an incomplete successful response with bytes but no usage object
+   settles at the reserved estimate. `SQLiteStore.Debit` then releases the
+   oldest reservation of exactly the reported estimate (none if no
+   reservation has that size, for example after it aged out), and in one
+   transaction subtracts the debit (clamped at zero) and appends a
+   `usage_events` row.
 5. **Ingest.** Independently, Baseten posts billing events to
    `webhook.Server.handleWebhook`, which stores them in `provider_events`.
 6. **Reconcile.** `GET /recon` calls `SQLiteStore.ReconReport`, which sums
@@ -307,7 +316,7 @@ flowchart TD
     LM -->|"ok and DefaultUSD set"| ADD["add unseen names at DefaultUSD"]
     LM -->|"ok and DefaultUSD nil"| CV
     W --> CV
-    ADD --> CV["per model: MsatPerToken(in), MsatPerToken(out)<br/>bundleTokens = override or cfg.BundleTokens"]
+    ADD --> CV["per model: MsatPerToken and MsatPerThousandTokens (in, out),<br/>cachedPermille<br/>bundleTokens = bundleTokensForSats if bundlesats,<br/>else override or cfg.BundleTokens"]
     CV --> V1{"positive USD price<br/>converted to 0 msat?"}
     V1 -->|"yes"| X
     V1 -->|"no"| V2{"bundleTokens > maxMsatPrice / (in + out)<br/>or sum < 0?"}
@@ -324,6 +333,15 @@ last entry (`Model vanished from refresh, keeping last-known rates`), so a
 paid bundle booked against it does not become unspendable behind the model
 guard. Configured models are always in the new snapshot, and discovery never
 overrides them.
+
+meterd prices with the per-thousand-token rates from
+`MsatPerThousandTokens`, which rounds up the same way but floors a positive
+result at 1 msat per thousand tokens, so a cheap model is not rounded up to 1
+msat per token. `cachedPermille` sets the cached-input price in thousandths
+of the input price, rounded up and kept in [1, 1000]. With `bundlesats`,
+`bundleTokensForSats` sizes the bundle so it quotes that many sats, never
+less. The whole-msat per-token rates are still computed, for the zero and
+overflow checks below.
 
 `MsatPerToken(usdPerMTok, marginPercent, btcUSD)` computes
 `usdPerMTok * 100_000 * (1 + marginPercent/100) / btcUSD`, rounds up with

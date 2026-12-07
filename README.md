@@ -228,7 +228,7 @@ go build -o lightmeterd ./cmd/lightmeterd
 |---|---|
 | `lightmeter.go` | `Daemon` and `Main()`: builds the store and price table and hands both to `meterd.NewServer` |
 | `config.go` | YAML plus flags. Nested settings (`models`, `pricing`, `webhook`) are YAML only. |
-| `pricing/` | `Table` implements `meterd.RateSource`; `MsatPerToken` is the USD to msat conversion |
+| `pricing/` | `Table` implements `meterd.RateSource`; `MsatPerThousandTokens` is the USD to msat conversion |
 | `store/` | `SQLiteStore` implements `meterd.Store`, plus the usage ledger and `ReconReport` |
 | `webhook/` | the HMAC webhook receiver and `GET /recon` |
 | `cmd/lightmeterd/` | the binary |

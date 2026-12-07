@@ -26,7 +26,7 @@ A worked example: output at $2.15 per MTok, 25% margin, BTC at $100,000:
 2.15 * 1e8 * 1.25 / 100000 = 2687.5  →  2,688 msat per thousand tokens
 ```
 
-Two rounding rules protect the seller:
+Three rounding rules protect the seller:
 
 - The result **rounds up** (`math.Ceil`), never down.
 - Any positive USD price floors at **1 msat per thousand tokens**. A cost
@@ -107,6 +107,18 @@ One L402 payment buys one bundle. Size is policy:
   bundle should cost enough sats that one Lightning payment amortizes
   well, but little enough that a client's unspent balance stays an
   acceptable float.
+
+- A per-model `bundlesats` fixes the bundle's price instead of its size.
+  Each refresh sizes the bundle so it quotes that many sats. At very high
+  rates (above 2,000,000 msat per thousand tokens) one token costs more than
+  a sat, and the quote can be above `bundlesats` by less than one token's
+  price; it is never below it. Use it when the receiving wallet has a
+  minimum invoice amount. It cannot be set with `bundletokens`, or on
+  `defaultusd`.
+- A per-model `cachedinputusdpermtok` bills prompt tokens served from the
+  upstream cache at that price instead of the input price. meterd gets it as
+  a permille of the input price, rounded up. It cannot be above the input
+  price, or set on `defaultusd`.
 
 The trade is prepayment float against payment frequency. At 1M tokens at
 the README's example prices, a bundle quotes 1,750 sats; a
