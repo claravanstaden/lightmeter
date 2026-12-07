@@ -34,8 +34,8 @@ type ModelUSD struct {
 	BundleTokens int64
 
 	// BundleSats, when positive, sizes the bundle at each refresh so that
-	// it quotes exactly this many satoshis. It takes precedence over
-	// BundleTokens.
+	// it quotes this many satoshis, or at very high rates slightly more,
+	// never less. It takes precedence over BundleTokens.
 	BundleSats int64
 }
 
@@ -53,15 +53,14 @@ func cachedPermille(m *ModelUSD) int64 {
 	return min(max(p, 1), 1000)
 }
 
-// bundleTokensForSats returns the largest bundle that meterd quotes at no
-// more than bundleSats, given per-thousand-token rates. meterd prices a
-// bundle at ceil(tokens * (in + out) / 2,000,000) sats. Below a blended
-// rate of 2,000,000 msat per thousand tokens the result quotes exactly
-// bundleSats. Above it, one sat of a token's price is more than a sat, so
-// the largest bundle at or under bundleSats can quote one sat short (999
-// for 1,000); the result then takes one more token, which quotes at least
-// bundleSats and at most one sat above it. Going short would also fall
-// below Wavelength's 1,000-sat minimum.
+// bundleTokensForSats sizes a bundle that meterd quotes at bundleSats,
+// never less, given per-thousand-token rates. meterd prices a bundle at
+// ceil(tokens * (in + out) / 2,000,000) sats. Below a blended rate of
+// 2,000,000 msat per thousand tokens, the largest bundle at or under
+// bundleSats quotes exactly bundleSats. Above it a token costs more than a
+// sat, so that bundle can quote short (999 for 1,000), under Wavelength's
+// 1,000-sat minimum; the result then takes one more token, which quotes
+// above bundleSats by less than one token's price.
 func bundleTokensForSats(bundleSats, inPerK, outPerK int64) int64 {
 	rateSum := inPerK + outPerK
 	if bundleSats <= 0 || rateSum <= 0 {

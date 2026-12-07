@@ -77,10 +77,10 @@ type ModelPricing struct {
 	BundleTokens int64 `yaml:"bundletokens"`
 
 	// BundleSats, when positive, fixes the bundle price in satoshis instead
-	// of its size: each rate refresh sizes the bundle so it quotes exactly
-	// this many sats. Useful when the receiving wallet has a minimum invoice
-	// amount, or to keep a bundle under a buyer's per-payment cap. Takes
-	// precedence over bundletokens.
+	// of its size: each rate refresh sizes the bundle so it quotes this many
+	// sats, or at very high rates slightly more, never less. Useful when the
+	// receiving wallet has a minimum invoice amount. It cannot be set with
+	// bundletokens.
 	BundleSats int64 `yaml:"bundlesats"`
 }
 
