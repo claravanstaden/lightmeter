@@ -21,7 +21,8 @@ exposure.
   pattern. Nested knobs (models map, pricing, webhook) are YAML-only.
 - `pricing/` — the economics. `Table` implements `meterd.RateSource`:
   per-model USD prices plus margin converted at the BTC-USD rate
-  (`MsatPerToken`), refreshed periodically. `BasetenClient` discovers models
+  (`MsatPerThousandTokens`, plus `cachedPermille` for cached input),
+  refreshed periodically. `BasetenClient` discovers models
   from `/v1/models`; `BTCUSDSource` is Coinbase spot or a static pin.
 - `store/` — `SQLiteStore` implements `meterd.Store` (bundles table),
   appends every debit to the `usage_events` ledger, stores webhook
@@ -48,8 +49,8 @@ exposure.
 
 - All metering mechanics live in meterd; this repo never reimplements
   booking/reservation/draw-down logic, it supplies `Store` and `RateSource`.
-- Rounding never favors the client: msat rates round up (`MsatPerToken`
-  floors at 1 msat for any positive USD price).
+- Rounding never favors the client: msat rates round up
+  (`MsatPerThousandTokens` floors at 1 msat for any positive USD price).
 - go.mod must mirror aperture's `replace` directives (protobuf hex-display,
   ellemouton/lndclient); replaces do not apply transitively.
 - A failed table refresh keeps the previous snapshot; only the initial

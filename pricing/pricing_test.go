@@ -99,6 +99,34 @@ func TestTableResolveAndBundles(t *testing.T) {
 	require.EqualValues(t, 1_000_000, table.BundleTokens("bogus"))
 }
 
+// TestTableWiresPerThousandAndCachedRates checks that a refresh publishes
+// the per-thousand-token rates and the cached permille meterd prices with.
+func TestTableWiresPerThousandAndCachedRates(t *testing.T) {
+	table, err := NewTable(context.Background(), TableConfig{
+		MarginPercent: 10,
+		Models: map[string]*ModelUSD{
+			"flash": {
+				InputUSDPerMTok:       0.13,
+				OutputUSDPerMTok:      0.26,
+				CachedInputUSDPerMTok: 0.028,
+			},
+		},
+		DefaultModel: "flash",
+		BundleTokens: 1_000_000,
+		BTCUSD:       StaticBTCUSD(60_000),
+	})
+	require.NoError(t, err)
+
+	// 0.13 * 1.10 USD per million tokens at 60,000 USD per BTC is 238.3
+	// msat per thousand tokens, rounded up; the output rate is 476.7.
+	// The cached input sells at ceil(0.028 / 0.13 * 1000) = 216 permille.
+	_, r, err := table.ResolveModel("flash")
+	require.NoError(t, err)
+	require.EqualValues(t, 239, r.InputMsatPerThousandTokens)
+	require.EqualValues(t, 477, r.OutputMsatPerThousandTokens)
+	require.EqualValues(t, 216, r.CachedInputPermille)
+}
+
 // TestTableDiscoveryFailure checks that a failing lister does not fail the
 // table: the configured models still price.
 func TestTableDiscoveryFailure(t *testing.T) {

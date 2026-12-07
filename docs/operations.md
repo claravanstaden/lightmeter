@@ -131,6 +131,28 @@ tokens but produced no usage object). A *growing* negative delta is the
 alarm condition: the provider is billing usage the meter never charged
 for, i.e. the seller is leaking money. Alert on its slope, not its value.
 
+Cached-input pricing shifts the expected delta. Recon compares weighted
+ledger tokens (a cached prompt token counts at its discounted value) with
+the provider's raw counts, so a fully billed request with a cache hit shows
+a negative delta by design. The alarm is still the slope of the unexplained
+part: a growing gap that the cache hits do not account for.
+
+## Upgrading to per-thousand-token rates
+
+This version prices with rates in msat per thousand tokens and admits a
+request only when its estimate fits. An existing config keeps working, but:
+
+- **Cheap models quote less.** They are no longer rounded up to 1 msat per
+  token. A one million token DeepSeek V4 Flash bundle drops from 1,000 to 358
+  sats, which is under the mainnet Wavelength operator's 1,000-sat receive
+  minimum. Set `bundlesats` on such a model to keep the price at a minimum.
+- **The proxy needs aperture 7d534da or later.** When other requests hold
+  reservations and a new request's estimate does not fit what is left, it is
+  refused with "retry later". An older aperture answers that with a fresh
+  402, so the buyer pays for another bundle.
+- **A stream without usage settles at its estimate.** A response that ends
+  with output but no usage object debits the reserved estimate.
+
 ## Failure modes
 
 | Failure | Behavior | Operator action |

@@ -85,20 +85,12 @@ func NewDaemon(ctx context.Context, cfg *Config) (*Daemon, error) {
 
 	models := make(map[string]*pricing.ModelUSD, len(cfg.Models))
 	for name, m := range cfg.Models {
-		models[name] = &pricing.ModelUSD{
-			InputUSDPerMTok:  m.InputUSDPerMTok,
-			OutputUSDPerMTok: m.OutputUSDPerMTok,
-			BundleTokens:     m.BundleTokens,
-		}
+		models[name] = modelUSD(m)
 	}
 
 	var defaultUSD *pricing.ModelUSD
 	if d := cfg.Pricing.DefaultUSD; d != nil {
-		defaultUSD = &pricing.ModelUSD{
-			InputUSDPerMTok:  d.InputUSDPerMTok,
-			OutputUSDPerMTok: d.OutputUSDPerMTok,
-			BundleTokens:     d.BundleTokens,
-		}
+		defaultUSD = modelUSD(d)
 	}
 
 	table, err := pricing.NewTable(ctx, pricing.TableConfig{
@@ -164,6 +156,18 @@ func NewDaemon(ctx context.Context, cfg *Config) (*Daemon, error) {
 	}
 
 	return d, nil
+}
+
+// modelUSD copies a model's configured prices into the pricing table's
+// form.
+func modelUSD(m *ModelPricing) *pricing.ModelUSD {
+	return &pricing.ModelUSD{
+		InputUSDPerMTok:       m.InputUSDPerMTok,
+		OutputUSDPerMTok:      m.OutputUSDPerMTok,
+		CachedInputUSDPerMTok: m.CachedInputUSDPerMTok,
+		BundleTokens:          m.BundleTokens,
+		BundleSats:            m.BundleSats,
+	}
 }
 
 // Start launches the rate table refresher, the pricesrpc server and the
