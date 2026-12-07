@@ -110,6 +110,35 @@ func TestReservations(t *testing.T) {
 	require.EqualValues(t, 60, auth.Available)
 }
 
+// TestAdmissionNeedsTheEstimate checks that a request is admitted only when
+// the balance net of other reservations covers its estimate, and that a
+// refused request reserves nothing.
+func TestAdmissionNeedsTheEstimate(t *testing.T) {
+	s := newTestStore(t)
+	_, err := s.Book("token", "m", 100, 1)
+	require.NoError(t, err)
+
+	auth, _, err := s.Authorize("token", 60)
+	require.NoError(t, err)
+	require.True(t, auth.Admitted)
+
+	// 40 is available, which a 50 estimate does not fit, though some
+	// balance is left.
+	auth, _, err = s.Authorize("token", 50)
+	require.NoError(t, err)
+	require.EqualValues(t, 100, auth.Remaining)
+	require.EqualValues(t, 40, auth.Available)
+	require.False(t, auth.Admitted)
+
+	// The refused request reserved nothing, so 40 still fits.
+	auth, _, err = s.Authorize("token", 40)
+	require.NoError(t, err)
+	require.True(t, auth.Admitted)
+	require.EqualValues(t, 40, auth.Available)
+
+	require.True(t, s.ReservationsExpire())
+}
+
 // TestReservationExpiry checks that a reservation whose usage report
 // never arrives ages out instead of permanently shrinking the bundle's
 // available balance.
