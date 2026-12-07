@@ -423,7 +423,7 @@ state is the `reserved` map.
 | Writer handle `db` | `SetMaxOpenConns(1)`; pragmas `journal_mode = WAL`, `synchronous = NORMAL`, `busy_timeout = 5000`. |
 | Reader handle `rdb` | `SetMaxOpenConns(1)`; pragma `busy_timeout = 5000` only. Used by `ReconReport`. |
 | Schema | `schema` constant, idempotent `CREATE ... IF NOT EXISTS`, applied on every start. No versioned migrations. |
-| Pruning | `usage_events` and `provider_events` older than `Retention` (`RetentionDays` x 24h, default 90 days), at most once per hour, from `ExpireStale`. `bundles` is never pruned for authorized rows. |
+| Pruning | `usage_events` and `provider_events` older than `Retention` (`RetentionDays` x 24h, default 90 days), at most once per hour, from `ExpireStale`. The cut is by age alone, so a bundle still in use loses its oldest `usage_events` rows. `token_payments` and authorized `bundles` rows are never pruned. |
 
 ```mermaid
 erDiagram
@@ -450,6 +450,8 @@ erDiagram
         INTEGER output_msat_per_ktok "rates of a weighted debit"
         INTEGER cached_input_permille "rates of a weighted debit"
         INTEGER remaining_tokens "bundle balance after the debit"
+        INTEGER reserved_estimate "estimate only"
+        INTEGER settle_estimate "estimate only"
     }
     token_payments {
         TEXT token_id PK "first binding wins"
@@ -481,7 +483,11 @@ bundle row. `provider_events` has no relation to a bundle at all: Baseten
 bills the seller's key, not an L402 token, so the only shared key is `model`.
 Indexes: `bundles_unauthorized_idx` on `(authorized, created_at)` serves
 eviction and expiry; `usage_events_created_idx` on `created_at` serves
-retention and the report window. `provider_events` has no `received_at` index.
+retention and the report window; `usage_events_token_idx` on
+`(token_id, id)` serves reading one token's rows in order, as a receipts
+service does. With retention on, those rows can start partway through a
+bundle's life, so a receipt chain rebuilt from them must not assume it has
+the first debit. `provider_events` has no `received_at` index.
 
 Transactions are used once. `SQLiteStore.Debit` wraps the balance update and
 the ledger insert in a single transaction, so a crash cannot debit a bundle

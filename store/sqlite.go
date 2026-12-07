@@ -70,10 +70,11 @@ CREATE TABLE IF NOT EXISTS provider_events (
 // usageEventColumns are the usage ledger columns added after the first
 // release. migrate adds the missing ones on every start, so databases created
 // by earlier versions gain them without losing a row. All are nullable: rows
-// written before the migration, or without a usage record, leave them empty.
+// written before the migration leave them empty, and a plain Debit fills only
+// remaining_tokens.
 var usageEventColumns = []struct{ name, decl string }{
-	// source is how the debit was determined: split, total, estimate or
-	// none.
+	// source is how the debit was determined: split, total or estimate.
+	// A UsageNone report debits nothing, so it writes no row.
 	{"source", "TEXT"},
 	{"prompt_tokens", "INTEGER"},
 	{"cached_tokens", "INTEGER"},
